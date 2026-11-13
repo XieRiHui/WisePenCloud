@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "管理员 - 用户", description = "管理员创建用户、查询用户并维护用户状态、资料与密码")
 @RestController
-@RequestMapping("/admin/user")
+@RequestMapping("/user/admin")
 @RequiredArgsConstructor
 @CheckRole(IdentityType.ADMIN)
 public class AdminUserController {
