@@ -44,5 +44,6 @@ public interface IUserService {
     void updateUserInfoAdmin(UserInfoAdminUpdateRequest req);
     void updateProfileAdmin(UserProfileAdminUpdateRequest req);
     PageR<UserEntity> getUserListAdmin(int page, int size, String keyword, UserStatus userStatus, IdentityType identityType);
+    UserEntity getUserAccountAdmin(Long userId);
     UserProfileEntity getUserDetailInfoAdmin(Long userId);
 }

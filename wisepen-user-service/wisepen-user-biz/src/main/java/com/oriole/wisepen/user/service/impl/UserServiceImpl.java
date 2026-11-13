@@ -3,7 +3,6 @@ package com.oriole.wisepen.user.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.BCrypt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -435,13 +434,13 @@ public class UserServiceImpl implements IUserService {
         }
 
         if (StrUtil.isNotBlank(keyword)) {
-            // 关键词模糊匹配 realName，或精确匹配 campusNo、username，或尝试作为 id 精确匹配
+            // 关键词字符按顺序分散出现在姓名、学工号、用户名或邮箱中即可命中，用户 ID 不参与匹配
             String kw = keyword.trim();
-            queryWrapper.and(wrapper -> {
-                wrapper.like(UserEntity::getRealName, kw).or().eq(UserEntity::getCampusNo, kw).or()
-                        .eq(UserEntity::getUsername, kw);
-                wrapper.or().eq(UserEntity::getUserId, Long.valueOf(kw));
-            });
+            String fuzzyKeyword = String.join("%", kw.split(""));
+            queryWrapper.and(wrapper -> wrapper.like(UserEntity::getRealName, fuzzyKeyword).or()
+                    .like(UserEntity::getCampusNo, fuzzyKeyword).or()
+                    .like(UserEntity::getUsername, fuzzyKeyword).or()
+                    .like(UserEntity::getEmail, fuzzyKeyword));
         }
         queryWrapper.orderByDesc(UserEntity::getCreateTime);
 
@@ -454,6 +453,15 @@ public class UserServiceImpl implements IUserService {
         PageR<UserEntity> pageR = new PageR<>(result.getTotal(), page, size);
         pageR.addAll(records);
         return pageR;
+    }
+
+    @Override
+    public UserEntity getUserAccountAdmin(Long userId) {
+        UserEntity userEntity = userMapper.selectById(userId);
+        if (userEntity != null) {
+            userEntity.setPassword(null);
+        }
+        return userEntity;
     }
 
     public UserProfileEntity getUserDetailInfoAdmin(Long userId) {

@@ -49,8 +49,8 @@ public class AdminUserController {
             summary = "分页查询用户",
             description = """
                     - 用途：管理员按关键字、账号状态和身份类型筛选用户列表。
-                    - 请求：keyword 支持真实姓名模糊匹配，或学工号、用户名、用户 ID 精确匹配；userStatus 和 identityType 为可选过滤条件；page 和 size 控制分页。
-                    - 约束：当前操作者必须具备管理员身份；keyword 作为用户 ID 匹配时需可转换为数字。
+                    - 请求：keyword 的字符按顺序分散包含于真实姓名、学工号、用户名或邮箱时即可命中，用户 ID 不参与搜索；userStatus 和 identityType 为可选过滤条件；page 和 size 控制分页。
+                    - 约束：当前操作者必须具备管理员身份；
                     - 处理：查询未逻辑删除用户并按创建时间倒序分页，返回前清空密码字段；不返回用户资料扩展详情。
                     - 失败：当前操作者不是管理员 -> PermissionError.UNAUTHORIZED。
                     - 响应：返回分页用户账号列表和总数。
@@ -66,6 +66,23 @@ public class AdminUserController {
             @RequestParam(required = false) IdentityType identityType
     ) {
         return R.ok(userService.getUserListAdmin(page, size, keyword, userStatus, identityType));
+    }
+
+    @Operation(
+            summary = "获取用户账号详情",
+            description = """
+                    - 用途：管理员在用户详情页按已知 userId 读取账号信息。
+                    - 请求：userId 指定目标用户。
+                    - 约束：当前操作者必须具备管理员身份；目标用户必须存在。
+                    - 处理：按主键读取 user_account 账号记录，返回前清空密码字段；不支持通过 keyword 搜索用户 ID。
+                    - 失败：当前操作者不是管理员 -> PermissionError.UNAUTHORIZED。
+                    - 响应：返回目标用户账号实体。
+                    """
+    )
+    @GetMapping("/getUserAccount")
+    @Log(title = "管理员获取用户账号详情", businessType = BusinessType.SELECT)
+    public R<UserEntity> getUserAccount(@RequestParam("userId") Long userId) {
+        return R.ok(userService.getUserAccountAdmin(userId));
     }
 
     @Operation(
