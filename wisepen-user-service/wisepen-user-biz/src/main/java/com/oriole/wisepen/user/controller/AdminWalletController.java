@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "管理员 - 钱包", description = "管理员调整用户钱包金币余额")
 @RestController
-@RequestMapping("/admin/user/wallet")
+@RequestMapping("/user/admin/wallet")
 @RequiredArgsConstructor
 @CheckRole(IdentityType.ADMIN)
 public class AdminWalletController {
