@@ -13,6 +13,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.oriole.wisepen.common.core.domain.PageR;
 import com.oriole.wisepen.common.core.domain.enums.IdentityType;
 import com.oriole.wisepen.common.core.domain.enums.UserStatus;
+import com.oriole.wisepen.common.core.constant.CommonError;
 import com.oriole.wisepen.common.core.exception.ServiceException;
 import com.oriole.wisepen.system.api.domain.dto.MailSendDTO;
 import com.oriole.wisepen.system.api.feign.RemoteMailService;
@@ -21,7 +22,9 @@ import com.oriole.wisepen.user.api.domain.base.UserInfoBase;
 import com.oriole.wisepen.user.api.domain.base.UserProfileBase;
 import com.oriole.wisepen.user.api.domain.dto.req.*;
 import com.oriole.wisepen.user.api.domain.dto.res.UserDetailInfoResponse;
+import com.oriole.wisepen.user.api.domain.dto.res.UserInfosFieldWithSpecificValueResponse;
 import com.oriole.wisepen.user.api.domain.dto.res.UserSearchUserResponse;
+import com.oriole.wisepen.user.api.enums.UserVerificationMode;
 import com.oriole.wisepen.user.cache.RedisCacheManager;
 import com.oriole.wisepen.user.domain.entity.GroupMemberEntity;
 import com.oriole.wisepen.user.domain.entity.UserEntity;
@@ -39,6 +42,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
@@ -56,6 +60,7 @@ public class UserServiceImpl implements IUserService {
     private final UserWalletsMapper userWalletsMapper;
     private final RedisCacheManager redisCacheManager;
     private final IUserInviteService userInviteService;
+    private final TransactionTemplate transactionTemplate;
 
     private final TemplateEngine templateEngine;
     private final RemoteMailService remoteMailService;
@@ -385,8 +390,9 @@ public class UserServiceImpl implements IUserService {
                 throw new ServiceException(UserError.USERNAME_ALREADY_EXISTS);
             }
         }
-        // 唯一性校验 campusNo
-        if (req.getCampusNo() != null && !req.getCampusNo().equals(userEntity.getCampusNo())) {
+        // 学工号允许为空，仅在填写时校验唯一性
+        if (StrUtil.isNotBlank(req.getCampusNo())
+                && !req.getCampusNo().equals(userEntity.getCampusNo())) {
             if (userMapper.selectCount(Wrappers.<UserEntity>lambdaQuery()
                     .eq(UserEntity::getCampusNo, req.getCampusNo())
                     .eq(UserEntity::getUserStatus, UserStatus.NORMAL)
@@ -412,10 +418,123 @@ public class UserServiceImpl implements IUserService {
         }
 
         BeanUtil.copyProperties(req, userEntity, CopyOptions.create().setIgnoreNullValue(true));
-        userMapper.updateById(userEntity);
+        LambdaUpdateWrapper<UserEntity> accountUpdateWrapper = Wrappers.<UserEntity>lambdaUpdate()
+                .eq(UserEntity::getUserId, userId);
+        if (req.isVerificationModeSpecified()) {
+            userEntity.setVerificationMode(null);
+            accountUpdateWrapper.set(UserEntity::getVerificationMode, req.getVerificationMode());
+            if (req.getVerificationMode() != UserVerificationMode.CAMPUS_IDENTITY_PROVIDER) {
+                userEntity.setVerificationProviderCode(null);
+                accountUpdateWrapper.set(UserEntity::getVerificationProviderCode, null);
+            }
+        }
+        userMapper.update(userEntity, accountUpdateWrapper);
         if (authContextChanged) {
             redisCacheManager.deleteSessionsByUserId(userId);
         }
+    }
+
+    @Override
+    public UserInfosFieldWithSpecificValueResponse updateUserInfosFieldWithSpecificValue(
+            UserInfosFieldWithSpecificValueRequest req) {
+        List<Long> uniqueUserIds = req.getUserIds().stream().distinct().toList();
+        Set<Long> existingUserIds = userMapper.selectBatchIds(uniqueUserIds).stream()
+                .map(UserEntity::getUserId)
+                .collect(Collectors.toSet());
+        List<Long> succeededUserIds = new ArrayList<>();
+        List<UserInfosFieldWithSpecificValueResponse.FailedUser> failedUsers = new ArrayList<>();
+
+        for (Long userId : uniqueUserIds) {
+            // 不存在的用户
+            if (!existingUserIds.contains(userId)) {
+                failedUsers.add(new UserInfosFieldWithSpecificValueResponse.FailedUser(
+                        userId, UserError.USER_NOT_FOUND.getCode(), UserError.USER_NOT_FOUND.getMsg()));
+                continue;
+            }
+
+            try {
+                UserInfoAdminUpdateRequest accountUpdate = new UserInfoAdminUpdateRequest();
+                accountUpdate.setUserId(userId);
+                boolean hasAccountUpdate = false;
+                if (req.getNickname() != null) {
+                    accountUpdate.setNickname(req.getNickname());
+                    hasAccountUpdate = true;
+                }
+                if (req.getVerificationProviderCode() != null) {
+                    accountUpdate.setVerificationProviderCode(req.getVerificationProviderCode());
+                    hasAccountUpdate = true;
+                }
+                if (req.getIdentityType() != null) {
+                    accountUpdate.setIdentityType(req.getIdentityType());
+                    hasAccountUpdate = true;
+                }
+                if (req.getUserStatus() != null) {
+                    accountUpdate.setUserStatus(req.getUserStatus());
+                    hasAccountUpdate = true;
+                }
+                if (req.isVerificationModeSpecified()) {
+                    accountUpdate.setVerificationMode(req.getVerificationMode());
+                    hasAccountUpdate = true;
+                }
+
+                UserProfileAdminUpdateRequest profileUpdate = new UserProfileAdminUpdateRequest();
+                profileUpdate.setUserId(userId);
+                boolean hasProfileUpdate = false;
+                if (req.getSex() != null) {
+                    profileUpdate.setSex(req.getSex());
+                    hasProfileUpdate = true;
+                }
+                if (req.getUniversity() != null) {
+                    profileUpdate.setUniversity(req.getUniversity());
+                    hasProfileUpdate = true;
+                }
+                if (req.getCollege() != null) {
+                    profileUpdate.setCollege(req.getCollege());
+                    hasProfileUpdate = true;
+                }
+                if (req.getMajor() != null) {
+                    profileUpdate.setMajor(req.getMajor());
+                    hasProfileUpdate = true;
+                }
+                if (req.getClassName() != null) {
+                    profileUpdate.setClassName(req.getClassName());
+                    hasProfileUpdate = true;
+                }
+                if (req.getEnrollmentYear() != null) {
+                    profileUpdate.setEnrollmentYear(req.getEnrollmentYear());
+                    hasProfileUpdate = true;
+                }
+                if (req.getAcademicTitle() != null) {
+                    profileUpdate.setAcademicTitle(req.getAcademicTitle());
+                    hasProfileUpdate = true;
+                }
+                if (req.getDegreeLevel() != null) {
+                    profileUpdate.setDegreeLevel(req.getDegreeLevel());
+                    hasProfileUpdate = true;
+                }
+
+                boolean shouldUpdateAccount = hasAccountUpdate;
+                boolean shouldUpdateProfile = hasProfileUpdate;
+                transactionTemplate.executeWithoutResult(status -> {
+                    if (shouldUpdateAccount) {
+                        updateUserInfoAdmin(accountUpdate);
+                    }
+                    if (shouldUpdateProfile) {
+                        updateProfileAdmin(profileUpdate);
+                    }
+                });
+                succeededUserIds.add(userId);
+            } catch (ServiceException e) {
+                failedUsers.add(new UserInfosFieldWithSpecificValueResponse.FailedUser(
+                        userId, e.getErrorResult().getCode(), e.getMessage()));
+            } catch (Exception e) {
+                log.warn("批量编辑用户信息失败. userId={}", userId, e);
+                failedUsers.add(new UserInfosFieldWithSpecificValueResponse.FailedUser(
+                        userId, CommonError.INTERNAL_ERROR.getCode(), CommonError.INTERNAL_ERROR.getMsg()));
+            }
+        }
+
+        return new UserInfosFieldWithSpecificValueResponse(succeededUserIds, failedUsers);
     }
 
     @Override

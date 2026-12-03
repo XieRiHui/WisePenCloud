@@ -8,6 +8,7 @@ import com.oriole.wisepen.common.core.domain.enums.UserStatus;
 import com.oriole.wisepen.common.log.annotation.Log;
 import com.oriole.wisepen.common.security.annotation.CheckRole;
 import com.oriole.wisepen.user.api.domain.dto.req.*;
+import com.oriole.wisepen.user.api.domain.dto.res.UserInfosFieldWithSpecificValueResponse;
 import com.oriole.wisepen.user.domain.entity.UserEntity;
 import com.oriole.wisepen.user.domain.entity.UserProfileEntity;
 import com.oriole.wisepen.user.service.IUserService;
@@ -136,6 +137,25 @@ public class AdminUserController {
     public R<Void> updateUserInfo(@RequestBody UserInfoAdminUpdateRequest req) {
         userService.updateUserInfoAdmin(req);
         return R.ok();
+    }
+
+    @Operation(
+            summary = "管理员批量更新用户信息",
+            description = """
+                    - 用途：管理员为多个用户一次性设置相同的账号或资料字段。
+                    - 请求：userIds 指定目标用户；nickname、verificationProviderCode、identityType、userStatus、verificationMode 属于账号字段；sex、university、college、major、className、enrollmentYear、academicTitle、degreeLevel 属于用户资料字段；verificationMode 显式传 null 表示清除认证方式和不适用的 Provider 编码，其余未传字段保持原值。
+                    - 约束：当前操作者必须具备管理员身份；userIds 不能为空且最多包含 200 个用户；目标用户必须存在。
+                    - 处理：按用户独立调用现有账号更新和用户资料更新逻辑，并为单个用户开启独立事务；单个用户失败只回滚该用户且不阻止其他用户更新；同步返回成功用户和失败原因，不创建 system service 批量任务。
+                    - 失败：当前操作者不是管理员 -> PermissionError.UNAUTHORIZED；目标用户不存在 -> UserError.USER_NOT_FOUND。
+                    - 响应：返回成功用户 ID 列表，以及失败用户 ID、错误码和错误信息。
+                    """
+    )
+    @PostMapping("/updateUserInfosFieldWithSpecificValue")
+    @Log(title = "管理员批量更新用户信息", businessType = BusinessType.UPDATE,
+            isSaveRequestData = false, isSaveResponseData = false)
+    public R<UserInfosFieldWithSpecificValueResponse> updateUserInfosFieldWithSpecificValue(
+            @Valid @RequestBody UserInfosFieldWithSpecificValueRequest req) {
+        return R.ok(userService.updateUserInfosFieldWithSpecificValue(req));
     }
 
     @Operation(
